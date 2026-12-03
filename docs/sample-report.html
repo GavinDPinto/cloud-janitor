@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud Janitor Report</title>
+<style>
+:root { --bg:#ffffff; --fg:#1d2330; --muted:#5b6475; --line:#e3e6ec; --card:#f6f7f9; --accent:#0f7b5f; --warn:#9a6700; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#14171c; --fg:#e6e9ef; --muted:#9aa3b2; --line:#2a2f38; --card:#1c2027; --accent:#3ccf9f; --warn:#e3b341; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+main { max-width:1200px; margin:0 auto; padding:24px 16px 48px; }
+h1 { font-size:22px; margin:0 0 4px; }
+h2 { font-size:16px; margin:32px 0 8px; }
+.meta { color:var(--muted); margin:0 0 20px; }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+.card .label { color:var(--muted); font-size:12px; }
+.card .value { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
+.total .value { color:var(--accent); }
+.note { border-left:3px solid var(--warn); background:var(--card); padding:8px 12px; color:var(--muted); margin:16px 0; }
+.scroll { overflow-x:auto; }
+table { border-collapse:collapse; width:100%; }
+th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.03em; }
+td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12.5px; }
+.tags { color:var(--muted); font-size:12px; }
+td.id, td.nw { white-space:nowrap; }
+</style>
+</head>
+<body>
+<main>
+<h1>cloud-janitor report</h1>
+<p class="meta">Generated 2026-11-05 01:02 UTC &middot;
+account 123456789012 &middot;
+regions: us-east-1 &middot; v0.1.0</p>
+<div class="cards"><div class="card total"><div class="label">Est. monthly waste</div><div class="value">$339.02</div></div><div class="card"><div class="label">Findings</div><div class="value">10</div></div><div class="card"><div class="label">Regions scanned</div><div class="value">1</div></div></div>
+<div class="note">Costs are APPROXIMATE estimates from a bundled on-demand price table (us-east-1 list prices scaled per region). They ignore discounts, free tier, data transfer and taxes. Verify in AWS Cost Explorer before acting.</div>
+<h2>By resource type</h2>
+<div class="scroll"><table>
+<thead><tr><th>Type</th><th class="num">Count</th><th class="num">Est. $/month</th></tr></thead>
+<tbody><tr><td>rds-instance</td><td class='num'>1</td><td class='num'>$187.25</td></tr><tr><td>ebs-snapshot</td><td class='num'>1</td><td class='num'>$50.00</td></tr><tr><td>ebs-volume</td><td class='num'>1</td><td class='num'>$40.00</td></tr><tr><td>nat-gateway</td><td class='num'>1</td><td class='num'>$36.50</td></tr><tr><td>load-balancer</td><td class='num'>1</td><td class='num'>$16.43</td></tr><tr><td>stopped-instance</td><td class='num'>1</td><td class='num'>$4.45</td></tr><tr><td>elastic-ip</td><td class='num'>1</td><td class='num'>$3.65</td></tr><tr><td>ami</td><td class='num'>1</td><td class='num'>$0.75</td></tr><tr><td>s3-bucket</td><td class='num'>1</td><td class='num'>$0.00</td></tr><tr><td>security-group</td><td class='num'>1</td><td class='num'>$0.00</td></tr></tbody>
+</table></div>
+<h2>Findings</h2>
+<div class="scroll"><table>
+<thead><tr><th>Type</th><th>Resource</th><th>Region</th><th class="num">Age</th><th class="num">Est. $/month</th><th>Why flagged</th><th>Tags</th></tr></thead>
+<tbody><tr><td class='nw'>rds-instance</td><td class='id'><code>reporting-replica</code></td><td class='nw'>us-east-1</td><td class='num'>120d</td><td class='num'>$187.25</td><td>No DatabaseConnections datapoints in the last 7 days</td><td class='tags'>team=analytics</td></tr><tr><td class='nw'>ebs-snapshot</td><td class='id'><code>snap-b3a6ab0c78b72dedc</code><br><span class='tags'>pre-migration</span></td><td class='nw'>us-east-1</td><td class='num'>120d</td><td class='num'>$50.00</td><td>Snapshot is 120 days old (threshold 90) and backs no registered AMI</td><td class='tags'>Name=pre-migration</td></tr><tr><td class='nw'>ebs-volume</td><td class='id'><code>vol-2556cf7da8ef34d20</code><br><span class='tags'>old-db-data</span></td><td class='nw'>us-east-1</td><td class='num'>120d</td><td class='num'>$40.00</td><td>Not attached to any instance; still billed for 500 GiB gp3</td><td class='tags'>Name=old-db-data; team=data</td></tr><tr><td class='nw'>nat-gateway</td><td class='id'><code>nat-0612223dd043e9887</code><br><span class='tags'>legacy-vpc-nat</span></td><td class='nw'>us-east-1</td><td class='num'>120d</td><td class='num'>$36.50</td><td>No route table sends traffic to this NAT gateway</td><td class='tags'>Name=legacy-vpc-nat</td></tr><tr><td class='nw'>load-balancer</td><td class='id'><code>staging-alb</code></td><td class='nw'>us-east-1</td><td class='num'>120d</td><td class='num'>$16.43</td><td>Application load balancer has no registered targets (0 target group(s))</td><td class='tags'>env=staging</td></tr><tr><td class='nw'>stopped-instance</td><td class='id'><code>i-4ca5a369d7ebdfb5e</code><br><span class='tags'>jenkins-old</span></td><td class='nw'>us-east-1</td><td class='num'>120d</td><td class='num'>$4.45</td><td>Stopped for 120 days (threshold 30); still paying for 8 GiB of EBS and 1 Elastic IP(s)</td><td class='tags'>Name=jenkins-old; team=platform</td></tr><tr><td class='nw'>elastic-ip</td><td class='id'><code>eipalloc-d5c78247a64cf22a3</code></td><td class='nw'>us-east-1</td><td class='num'>-</td><td class='num'>$3.65</td><td>Elastic IP 127.142.128.82 is not associated with any instance or interface</td><td class='tags'></td></tr><tr><td class='nw'>ami</td><td class='id'><code>ami-8c92cc02096a5237d</code><br><span class='tags'>jenkins-2023-golden</span></td><td class='nw'>us-east-1</td><td class='num'>120d</td><td class='num'>$0.75</td><td>AMI is 120 days old (threshold 90) and not used by any instance, launch template or launch configuration; backing snapshots hold 15 GiB</td><td class='tags'></td></tr><tr><td class='nw'>s3-bucket</td><td class='id'><code>tmp-upload-test-2023</code></td><td class='nw'>us-east-1</td><td class='num'>120d</td><td class='num'>$0.00</td><td>Bucket is empty and has no lifecycle rules</td><td class='tags'></td></tr><tr><td class='nw'>security-group</td><td class='id'><code>sg-31e1165ff71f49ea1</code><br><span class='tags'>old-bastion</span></td><td class='nw'>us-east-1</td><td class='num'>-</td><td class='num'>$0.00</td><td>Not attached to any network interface or launch template and not referenced by other groups (no direct cost; clutter and audit risk)</td><td class='tags'></td></tr></tbody>
+</table></div>
+<p class='meta'>1 resource(s) hidden by --exclude-tag.</p>
+
+</main>
+</body>
+</html>
