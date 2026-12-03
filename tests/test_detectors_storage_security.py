@@ -6,8 +6,8 @@ import boto3
 import pytest
 
 from cloud_janitor.detectors.storage import bucket_region
-from cloud_janitor.models import RDS_INSTANCE, S3_BUCKET
-from helpers import FUTURE, REGION, ids
+from cloud_janitor.models import RDS_INSTANCE, S3_BUCKET, SECURITY_GROUP
+from helpers import FUTURE, REGION, ids, launch_instance
 
 
 def put_metric(namespace, name, dims, value, when, region=REGION):
@@ -174,3 +174,49 @@ def test_unknown_rds_class_uses_default_rate(rds, scan):
     _db(rds, cls="db.x2g.16xlarge")
     finding = scan(RDS_INSTANCE, now=FUTURE).findings[0]
     assert finding.monthly_cost == pytest.approx(0.10 * 730 + 100 * 0.115)
+
+
+# --- Security groups ------------------------------------------------------------
+def _sg(ec2, name):
+    vpc = ec2.describe_vpcs()["Vpcs"][0]["VpcId"]
+    return ec2.create_security_group(GroupName=name, Description=name, VpcId=vpc)["GroupId"]
+
+
+def test_unused_security_group_is_flagged(ec2, scan):
+    sg = _sg(ec2, "old-bastion")
+    result = scan(SECURITY_GROUP)
+    assert ids(result) == {sg}
+    assert result.findings[0].monthly_cost == 0
+    assert result.findings[0].name == "old-bastion"
+
+
+def test_default_group_is_never_flagged(ec2, scan):
+    assert scan(SECURITY_GROUP).findings == []
+
+
+def test_group_attached_to_instance_is_not_flagged(ec2, scan):
+    sg = _sg(ec2, "web")
+    launch_instance(ec2, SecurityGroupIds=[sg])
+    assert sg not in ids(scan(SECURITY_GROUP))
+
+
+def test_group_referenced_by_another_group_is_not_flagged(ec2, scan):
+    db_sg = _sg(ec2, "db")
+    app_sg = _sg(ec2, "app")
+    ec2.authorize_security_group_ingress(
+        GroupId=db_sg,
+        IpPermissions=[
+            {"IpProtocol": "tcp", "FromPort": 5432, "ToPort": 5432, "UserIdGroupPairs": [{"GroupId": app_sg}]}
+        ],
+    )
+    flagged = ids(scan(SECURITY_GROUP))
+    assert app_sg not in flagged
+    assert db_sg in flagged  # nothing uses or references the db group itself
+
+
+def test_group_in_launch_template_is_not_flagged(ec2, scan):
+    sg = _sg(ec2, "asg-web")
+    ec2.create_launch_template(
+        LaunchTemplateName="asg-web", LaunchTemplateData={"ImageId": "ami-12345678", "SecurityGroupIds": [sg]}
+    )
+    assert sg not in ids(scan(SECURITY_GROUP))
