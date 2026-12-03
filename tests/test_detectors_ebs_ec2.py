@@ -5,7 +5,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from cloud_janitor.detectors import ScanConfig
-from cloud_janitor.models import EBS_SNAPSHOT, EBS_VOLUME
+from cloud_janitor.detectors.ec2 import stopped_since
+from cloud_janitor.models import AMI, EBS_SNAPSHOT, EBS_VOLUME, STOPPED_INSTANCE
 from helpers import FUTURE, REGION, ids, launch_instance
 
 
@@ -89,3 +90,95 @@ def test_snapshot_of_deregistered_ami_is_flagged_as_orphan(ec2, scan):
     result = scan(EBS_SNAPSHOT, now=FUTURE)
     finding = next(f for f in result.findings if f.resource_id == backing)
     assert f"source AMI {image} was deregistered" in finding.reason
+
+
+# --- Stopped instances --------------------------------------------------------
+def test_stopped_since_parses_transition_reason():
+    when = stopped_since({"StateTransitionReason": "User initiated (2024-01-31 10:22:01 GMT)"})
+    assert when == datetime(2024, 1, 31, 10, 22, 1, tzinfo=timezone.utc)
+    assert stopped_since({"StateTransitionReason": ""}) is None
+
+
+def test_long_stopped_instance_is_flagged_with_ebs_and_eip_cost(ec2, scan):
+    instance = launch_instance(ec2)
+    ec2.create_tags(Resources=[instance], Tags=[{"Key": "team", "Value": "data"}])
+    alloc = ec2.allocate_address(Domain="vpc")["AllocationId"]
+    ec2.associate_address(AllocationId=alloc, InstanceId=instance)
+    ec2.stop_instances(InstanceIds=[instance])
+    root = ec2.describe_instances(InstanceIds=[instance])["Reservations"][0]["Instances"][0]
+    root_vol = root["BlockDeviceMappings"][0]["Ebs"]["VolumeId"]
+    vol = ec2.describe_volumes(VolumeIds=[root_vol])["Volumes"][0]
+
+    result = scan(STOPPED_INSTANCE, now=FUTURE)
+
+    assert ids(result) == {instance}
+    finding = result.findings[0]
+    expected = vol["Size"] * 0.10 + 0.005 * 730  # gp2 root volume + EIP
+    assert finding.monthly_cost == pytest.approx(expected)
+    assert finding.tags == {"team": "data"}
+    assert "Stopped for" in finding.reason and "Elastic IP" in finding.reason
+    assert finding.age_days >= 199
+
+
+def test_recently_stopped_and_running_instances_are_not_flagged(ec2, scan):
+    stopped = launch_instance(ec2)
+    launch_instance(ec2)  # running
+    ec2.stop_instances(InstanceIds=[stopped])
+    assert scan(STOPPED_INSTANCE).findings == []
+
+
+def test_running_instance_is_not_flagged_even_when_old(ec2, scan):
+    launch_instance(ec2)
+    assert scan(STOPPED_INSTANCE, now=FUTURE).findings == []
+
+
+# --- AMIs -------------------------------------------------------------------
+def _image(ec2, name="build-123"):
+    instance = launch_instance(ec2)
+    image = ec2.create_image(InstanceId=instance, Name=name)["ImageId"]
+    ec2.terminate_instances(InstanceIds=[instance])
+    return image
+
+
+def test_old_unused_ami_is_flagged_with_snapshot_cost(ec2, scan):
+    image = _image(ec2)
+    size = ec2.describe_images(ImageIds=[image])["Images"][0]["BlockDeviceMappings"][0]["Ebs"]["VolumeSize"]
+
+    result = scan(AMI, now=FUTURE)
+
+    assert ids(result) == {image}
+    finding = result.findings[0]
+    assert finding.monthly_cost == pytest.approx(size * 0.05)
+    assert finding.name == "build-123"
+    assert len(finding.details["snapshot_ids"]) == 1
+
+
+def test_young_ami_is_not_flagged(ec2, scan):
+    _image(ec2)
+    assert scan(AMI).findings == []
+
+
+def test_ami_used_by_instance_is_not_flagged(ec2, scan):
+    image = _image(ec2)
+    launch_instance(ec2, image_id=image)
+    assert scan(AMI, now=FUTURE).findings == []
+
+
+def test_ami_used_by_launch_template_is_not_flagged(ec2, scan):
+    image = _image(ec2)
+    ec2.create_launch_template(LaunchTemplateName="web", LaunchTemplateData={"ImageId": image})
+    assert scan(AMI, now=FUTURE).findings == []
+
+
+def test_ami_used_by_launch_configuration_is_not_flagged(ec2, scan, session):
+    image = _image(ec2)
+    session.client("autoscaling").create_launch_configuration(
+        LaunchConfigurationName="legacy", ImageId=image, InstanceType="t3.micro"
+    )
+    assert scan(AMI, now=FUTURE).findings == []
+
+
+def test_shared_ami_is_not_flagged(ec2, scan):
+    image = _image(ec2)
+    ec2.modify_image_attribute(ImageId=image, LaunchPermission={"Add": [{"UserId": "111122223333"}]})
+    assert scan(AMI, now=FUTURE).findings == []
